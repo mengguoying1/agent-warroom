@@ -53,7 +53,7 @@ flowchart TB
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-username/agent-warroom.git
+git clone https://github.com/mengguoying1/agent-warroom.git
 cd agent-warroom
 
 # 2. Install in editable mode (zero third-party packages!)

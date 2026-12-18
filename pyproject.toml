@@ -34,6 +34,11 @@ classifiers = [
     "Topic :: Software Development :: Build Tools",
 ]
 
+[project.urls]
+Homepage = "https://github.com/mengguoying1/agent-warroom"
+Repository = "https://github.com/mengguoying1/agent-warroom"
+Issues = "https://github.com/mengguoying1/agent-warroom/issues"
+
 [project.scripts]
 agent-warroom = "agent_warroom.cli:main"
 

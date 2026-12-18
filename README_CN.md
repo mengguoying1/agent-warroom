@@ -53,7 +53,7 @@ flowchart TB
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/your-username/agent-warroom.git
+git clone https://github.com/mengguoying1/agent-warroom.git
 cd agent-warroom
 
 # 2. 安装（零第三方依赖）
