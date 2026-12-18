@@ -88,6 +88,22 @@ class WarRoomEngine:
                     if n.get("task_id") and n.get("status") in ("running", "pending_handoff"):
                         self._dag_task_map[n["task_id"]] = (dr["run_id"], n["node_id"])
 
+        # Clean up orphaned 'running' rows left behind by previous server restarts
+        for old_run in self.store.list_runs(limit=30):
+            if old_run.get("status") == "running":
+                self.store.upsert_run(
+                    run_id=old_run["run_id"],
+                    task_id=old_run["task_id"],
+                    agent=old_run["agent"],
+                    status="stopped",
+                    stage="Cleared after server restart",
+                    progress_pct=old_run.get("progress_pct", 0),
+                    cwd=old_run.get("cwd", ""),
+                    mode=old_run.get("mode", "readonly"),
+                    prompt=old_run.get("prompt", ""),
+                    error="Interrupted by server restart",
+                )
+
         existing = self.store.list_messages(limit=1)
         self._last_msg_id = existing[-1]["id"] if existing else 0
         self._last_runs_sig = ""
@@ -234,9 +250,18 @@ class WarRoomEngine:
                 dispatched.append(ag)
             return {"ok": True, "user_message": user_msg, "dispatched": dispatched}
 
-        # Auto-route via Commander
+        # Auto-route via Commander with live load balancing across idle CLI agents
         sc = orch.score_subtask(text)
         target = sc["recommended_agent"]
+        ready_auto = {a["id"] for a in orch.get_full_roster()["agents"] if a["ready_for_auto_dispatch"] and a["id"] != "commander"}
+        with self._lock:
+            busy_ids = set(self._active_procs.keys())
+        busy_agents = {r["agent"] for rid in busy_ids if (r := self.store.get_run(rid))}
+        if target in busy_agents and target in ("codex", "claude"):
+            alt = "claude" if target == "codex" else "codex"
+            if alt in ready_auto and alt not in busy_agents:
+                target = alt
+
         self.post_and_emit(
             "commander",
             f"**Commander routed task to `{target}`** (`mode={mode}`, `worktree={use_worktree}`):\n> {text}",
@@ -456,6 +481,16 @@ class WarRoomEngine:
                     self.emit_run(self.store.append_run_log(tid, "Isolated Git Worktree", f"{wt_res['branch']} -> {exec_cwd}", 12) or {})
 
             shared_ctx = orch.fetch_memory_context(prompt[:40], include_core=True)
+            recent_msgs = self.store.list_messages(limit=10)
+            chat_ctx = ""
+            if recent_msgs:
+                hist = ["## Recent War-Room Group Chat Context"]
+                for rm in recent_msgs[-8:]:
+                    if rm.get("msg_type") == "plan":
+                        continue
+                    hist.append(f"- [{rm.get('sender_name') or rm.get('sender')}]: {str(rm.get('content') or '')[:320]}")
+                if len(hist) > 1:
+                    chat_ctx = "\n".join(hist) + "\n\n"
             unread_dms = self.store.list_agent_inbox(agent, unread_only=True, limit=10, mark_read=True)
             dm_block = ""
             if unread_dms:
@@ -463,7 +498,7 @@ class WarRoomEngine:
                     f"- From `{d['from_agent']}` [{d.get('subject') or 'message'}]: {d['body']}" for d in unread_dms
                 ) + "\n\n"
 
-            full_prompt = f"{shared_ctx}\n\n{dm_block}{extra_context}\n\n## Task {tid} ({mode})\n{prompt}\n"
+            full_prompt = f"{shared_ctx}\n\n{chat_ctx}{dm_block}{extra_context}\n\n## Task {tid} ({mode})\n{prompt}\n"
             timeout = int(spec.get("default_timeout_sec", 240))
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"

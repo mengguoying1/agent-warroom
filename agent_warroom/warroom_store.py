@@ -193,6 +193,7 @@ class WarRoomStore:
                 INSERT INTO agent_runs (run_id, task_id, agent, status, stage, progress_pct, cwd, mode, prompt, logs_json, result, error, started_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(run_id) DO UPDATE SET
+                    agent=excluded.agent,
                     status=excluded.status,
                     stage=excluded.stage,
                     progress_pct=excluded.progress_pct,

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-warroom"
-version = "0.3.0"
+version = "0.3.1"
 description = "Zero-dependency, local-first Multi-Agent War-Room with Git Worktree isolation, DAG pipelines, inter-agent messaging bus, shared FTS5 memory, and live token/balance tracking."
 readme = "README.md"
 license = { text = "MIT" }
