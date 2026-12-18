@@ -1,0 +1,50 @@
+{
+  "commander": "commander",
+  "max_parallel_workers": 2,
+  "agents": {
+    "commander": {
+      "name": "Commander (Lead Agent)",
+      "dispatch_mode": "commander",
+      "strengths": ["task decomposition", "planning", "final synthesis"],
+      "keywords": ["plan", "orchestrate", "review", "summarize"],
+      "default_timeout_sec": 240
+    },
+    "codex": {
+      "name": "Codex CLI",
+      "dispatch_mode": "auto_cli",
+      "cli_bin": "codex",
+      "strengths": ["large-scale coding", "refactoring", "unit tests", "git patches"],
+      "keywords": ["code", "refactor", "test", "bug", "fix", "patch", "python", "typescript"],
+      "default_timeout_sec": 240
+    },
+    "claude": {
+      "name": "Claude Code CLI",
+      "dispatch_mode": "auto_cli",
+      "cli_bin": "claude",
+      "strengths": ["system architecture", "security audit", "technical writing"],
+      "keywords": ["architecture", "design", "audit", "security", "docs"],
+      "default_timeout_sec": 240
+    },
+    "deepseek": {
+      "name": "DeepSeek Agent",
+      "dispatch_mode": "handoff",
+      "strengths": ["deep reasoning", "office docs", "cost-effective analysis"],
+      "keywords": ["deepseek", "reasoning", "excel", "word", "ppt", "pdf"],
+      "default_timeout_sec": 240
+    },
+    "desktop-a": {
+      "name": "Desktop GUI Agent A",
+      "dispatch_mode": "handoff",
+      "strengths": ["local confidential files", "GUI automation"],
+      "keywords": ["desktop", "gui", "confidential", "local"],
+      "default_timeout_sec": 240
+    },
+    "desktop-b": {
+      "name": "Creative & Copy Agent B",
+      "dispatch_mode": "handoff",
+      "strengths": ["copywriting", "brainstorming", "short-form scripts"],
+      "keywords": ["copy", "marketing", "script", "creative"],
+      "default_timeout_sec": 240
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "goal": "Refactor auth module in an isolated worktree, audit security, then draft release notes",
+  "mode": "workspace-write",
+  "use_worktree": true,
+  "nodes": [
+    {
+      "id": "impl",
+      "agent": "codex",
+      "prompt": "Refactor the authentication middleware to support key rotation and add unit tests."
+    },
+    {
+      "id": "audit",
+      "agent": "claude",
+      "prompt": "Audit the refactored auth middleware for token leakage or timing issues.",
+      "depends_on": ["impl"]
+    },
+    {
+      "id": "release_notes",
+      "agent": "desktop-b",
+      "prompt": "Write concise release notes summarizing the auth upgrade for end users.",
+      "depends_on": ["audit"]
+    }
+  ]
+}

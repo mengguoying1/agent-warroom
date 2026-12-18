@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AgentWarRoom · Local Multi-Agent Command Center</title>
+<style>
+  :root {
+    --bg: #0a0f1d; --panel: #11182b; --panel-2: #172038; --border: rgba(148,163,184,0.18);
+    --text: #e2e8f0; --dim: #94a3b8; --accent: #38bdf8; --green: #10b981; --amber: #f59e0b; --red: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; overflow: hidden; }
+  .app { display: grid; grid-template-columns: 264px 1fr 300px; height: 100vh; }
+  .side { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .side.right { border-right: none; border-left: 1px solid var(--border); }
+  .brand { padding: 14px 16px; border-bottom: 1px solid var(--border); font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(16,185,129,0.16); color: #34d399; }
+  .list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; cursor: pointer; }
+  .card:hover { border-color: var(--accent); }
+  .main { display: flex; flex-direction: column; overflow: hidden; }
+  .topbar { padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .inp { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; outline: none; }
+  .btn { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border: none; font-weight: 600; }
+  .feed { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .bubble { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 13px; max-width: 88%; line-height: 1.55; }
+  .bubble.user { align-self: flex-end; background: #1d4ed8; border-color: rgba(96,165,250,0.4); }
+  .bubble.dag { border-color: rgba(45,212,191,0.5); background: rgba(13,38,46,0.9); }
+  .bubble.agent_dm { border-color: rgba(129,140,248,0.55); background: rgba(30,27,65,0.88); }
+  .bubble.handoff { border-color: rgba(245,158,11,0.5); }
+  .composer { padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--border); display: flex; gap: 8px; }
+  .composer textarea { flex: 1; min-height: 44px; max-height: 120px; resize: none; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(2,6,23,0.72); display: none; align-items: center; justify-content: center; z-index: 99; }
+  .modal-bg.open { display: flex; }
+  .modal { width: min(680px, 92vw); max-height: 82vh; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .modal-hdr { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; font-weight: 700; }
+  .modal-body { padding: 14px 16px; overflow-y: auto; }
+  .dag-pill { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); margin-right: 4px; display: inline-block; }
+  .dag-pill.completed { border-color: var(--green); color: #34d399; }
+  .dag-pill.running { border-color: var(--accent); color: var(--accent); }
+  .dag-pill.pending_handoff { border-color: var(--amber); color: #fbbf24; }
+  .dag-pill.failed, .dag-pill.blocked { border-color: var(--red); color: #f87171; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span>🛸 AgentWarRoom</span><span id="conn" class="pill">Live</span></div>
+    <div id="roster" class="list"></div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <input id="cwd" class="inp" style="flex:1;min-width:180px" placeholder="Working directory..." />
+      <select id="mode" class="inp">
+        <option value="readonly">🔒 Read-only</option>
+        <option value="workspace-write">✏️ Workspace-write</option>
+      </select>
+      <label style="font-size:12px;color:var(--dim);display:flex;align-items:center;gap:4px">
+        <input id="wtToggle" type="checkbox" checked /> 🌿 Worktree
+      </label>
+      <button class="btn" onclick="openDagModal()">🔗 DAG</button>
+      <button class="btn" onclick="openWorktrees()">🌿 Worktrees</button>
+      <button class="btn" onclick="openDmModal()">📨 Agent Bus</button>
+    </header>
+    <section id="feed" class="feed"></section>
+    <footer class="composer">
+      <textarea id="msg" class="inp" placeholder="Type a task, @codex ..., or pipeline syntax: @codex analyze -> @desktop-b write summary"></textarea>
+      <button class="btn primary" onclick="sendChat()">Send</button>
+    </footer>
+  </main>
+  <aside class="side right">
+    <div class="brand"><span>📋 DAGs & Memory</span></div>
+    <div class="list">
+      <div id="dags"></div>
+      <input id="memQ" class="inp" placeholder="Search shared memory..." oninput="loadMem()" />
+      <div id="memList" style="display:flex;flex-direction:column;gap:6px"></div>
+    </div>
+  </aside>
+</div>
+<div id="modalBg" class="modal-bg" onclick="if(event.target===this) closeModal()">
+  <div class="modal">
+    <div class="modal-hdr"><span id="mTitle">Details</span><button class="btn" onclick="closeModal()">✕</button></div>
+    <div id="mBody" class="modal-body"></div>
+  </div>
+</div>
+<script>
+const S = { roster: null, quotas: {}, dagRuns: {}, msgIds: new Set() };
+const esc = s => String(s || "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function closeModal(){ document.getElementById("modalBg").classList.remove("open"); }
+function renderRoster(){
+  const box = document.getElementById("roster");
+  if(!S.roster) return;
+  box.innerHTML = S.roster.agents.map(a => {
+    const q = (S.quotas.agents || {})[a.id] || {};
+    return `<div class="card" onclick="document.getElementById('msg').value+='@${a.id} ';document.getElementById('msg').focus()">
+      <div style="display:flex;justify-content:space-between;font-weight:600"><span>${esc(a.name)}</span><span class="pill">${a.ready_for_auto_dispatch?'auto':'handoff'}</span></div>
+      <div style="font-size:11px;color:var(--dim);margin-top:3px">${esc((a.strengths||[]).slice(0,2).join(' · '))}</div>
+      <div style="font-size:11px;color:#93c5fd;margin-top:5px">💰 ${esc(q.primary_text || 'Ready')}</div>
+    </div>`;
+  }).join("");
+}
+function renderDags(){
+  const box = document.getElementById("dags");
+  const arr = Object.values(S.dagRuns).sort((a,b)=>(b.updated_at||"").localeCompare(a.updated_at||"")).slice(0,5);
+  box.innerHTML = arr.map(d => `<div class="card">
+    <div style="font-size:11.5px;font-weight:700">🔗 ${esc(d.run_id)} (${esc(d.status)})</div>
+    <div style="font-size:11px;color:var(--dim);margin:3px 0">${esc(d.goal)}</div>
+    <div>${(d.nodes||[]).map(n=>`<span class="dag-pill ${esc(n.status)}">${esc(n.node_id)}·${esc(n.agent)}</span>`).join("")}</div>
+  </div>`).join("");
+}
+function appendMsg(m){
+  if(S.msgIds.has(m.id)) return; S.msgIds.add(m.id);
+  const feed = document.getElementById("feed");
+  const d = document.createElement("div");
+  d.className = `bubble ${m.sender==="user"?"user":""} ${esc(m.msg_type||"")}`;
+  d.innerHTML = `<div style="font-size:11px;color:var(--dim);margin-bottom:4px"><b>${esc(m.sender_name||m.sender)}</b> · ${esc((m.created_at||"").slice(11,19))}</div><div style="white-space:pre-wrap">${esc(m.content)}</div>`;
+  feed.appendChild(d); feed.scrollTop = feed.scrollHeight;
+}
+async function sendChat(){
+  const inp = document.getElementById("msg"); const text = inp.value.trim(); if(!text) return; inp.value = "";
+  await fetch("/api/chat", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+    text, cwd: document.getElementById("cwd").value.trim(), mode: document.getElementById("mode").value, use_worktree: document.getElementById("wtToggle").checked
+  })});
+}
+async function loadMem(){
+  const q = document.getElementById("memQ").value.trim();
+  const d = await (await fetch("/api/memory?q=" + encodeURIComponent(q))).json();
+  document.getElementById("memList").innerHTML = (d.items||[]).map(n=>`<div class="card"><div style="font-weight:600;font-size:12px">${esc(n.title)}</div><div style="font-size:11px;color:var(--dim)">${esc(n.snippet||"")}</div></div>`).join("");
+}
+async function openWorktrees(){
+  const cwd = document.getElementById("cwd").value.trim();
+  const d = await (await fetch("/api/worktrees?cwd=" + encodeURIComponent(cwd))).json();
+  document.getElementById("mTitle").textContent = "🌿 Git Worktree Branches";
+  document.getElementById("mBody").innerHTML = d.ok
+    ? (d.worktrees||[]).map(w=>`<div class="card" style="margin-bottom:6px"><b>${esc(w.branch||'(detached)')}</b><div style="font-size:11px;color:var(--dim)">${esc(w.path)}</div></div>`).join("")
+    : `<p style="color:var(--dim)">${esc(d.error)}</p>`;
+  document.getElementById("modalBg").classList.add("open");
+}
+function openDagModal(){
+  document.getElementById("mTitle").textContent = "🔗 Launch DAG Pipeline";
+  document.getElementById("mBody").innerHTML = `<p style="font-size:12px;color:var(--dim);margin-bottom:8px">Tip: You can also type <code>@codex analyze -> @desktop-b write summary</code> directly in chat.</p>
+    <input id="dg" class="inp" style="width:100%;margin-bottom:8px" placeholder="Pipeline Goal" />
+    <textarea id="dn" class="inp" style="width:100%;min-height:130px;font-family:monospace">[
+  {"id":"step1","agent":"codex","prompt":"Analyze repository structure"},
+  {"id":"step2","agent":"desktop-b","prompt":"Draft summary","depends_on":["step1"]}
+]</textarea>
+    <div style="margin-top:8px;text-align:right"><button class="btn primary" onclick="runDag()">🚀 Start DAG</button></div>`;
+  document.getElementById("modalBg").classList.add("open");
+}
+async function runDag(){
+  const nodes = JSON.parse(document.getElementById("dn").value);
+  await fetch("/api/dag/run", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+    goal: document.getElementById("dg").value.trim() || "DAG Pipeline", nodes, cwd: document.getElementById("cwd").value.trim(), mode: document.getElementById("mode").value, use_worktree: document.getElementById("wtToggle").checked
+  })});
+  closeModal();
+}
+function openDmModal(){
+  document.getElementById("mTitle").textContent = "📨 Agent-to-Agent Bus";
+  document.getElementById("mBody").innerHTML = `<div style="display:flex;gap:8px;margin-bottom:8px"><input id="df" class="inp" value="commander" placeholder="from" /><input id="dt" class="inp" value="codex" placeholder="to" /></div>
+    <input id="ds" class="inp" style="width:100%;margin-bottom:8px" placeholder="Subject" />
+    <textarea id="db" class="inp" style="width:100%;min-height:80px" placeholder="Message body..."></textarea>
+    <div style="margin-top:8px;text-align:right"><button class="btn primary" onclick="sendDm()">Send</button></div>`;
+  document.getElementById("modalBg").classList.add("open");
+}
+async function sendDm(){
+  await fetch("/api/agent/send", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+    from_agent: document.getElementById("df").value.trim(), to_agent: document.getElementById("dt").value.trim(),
+    subject: document.getElementById("ds").value.trim(), body: document.getElementById("db").value.trim()
+  })});
+  closeModal();
+}
+async function init(){
+  const d = await (await fetch("/api/state")).json();
+  S.roster = d.roster; S.quotas = d.quotas || {};
+  document.getElementById("cwd").value = d.default_cwd || "";
+  (d.dag_runs||[]).forEach(x=>S.dagRuns[x.run_id]=x);
+  (d.messages||[]).forEach(appendMsg);
+  renderRoster(); renderDags(); loadMem();
+  const es = new EventSource("/api/events");
+  es.addEventListener("message", e => appendMsg(JSON.parse(e.data)));
+  es.addEventListener("dag_update", e => { const x = JSON.parse(e.data); S.dagRuns[x.run_id]=x; renderDags(); });
+}
+document.getElementById("msg").addEventListener("keydown", e => { if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); sendChat(); }});
+init();
+</script>
+</body>
+</html>
