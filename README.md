@@ -3,6 +3,7 @@
 **Zero-Dependency, Local-First Multi-Agent War-Room, Shared Memory Hub, Git Worktree Isolation & DAG Orchestrator.**
 
 [![CI](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml/badge.svg)](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/agent-warroom.svg)](https://pypi.org/project/agent-warroom/)
 [![M8ven Score](https://m8ven.ai/badge/mcp/mengguoying1-agent-warroom-kawxje?v=ab53920000b5a4db77e67de92c758d63)](https://m8ven.ai/mcp/mengguoying1-agent-warroom-kawxje?s=readme)
 [![Glama MCP Server](https://glama.ai/mcp/servers/mengguoying1/agent-warroom/badges/score.svg)](https://glama.ai/mcp/servers/mengguoying1/agent-warroom)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
@@ -74,27 +75,27 @@ flowchart TB
 
 ---
 
-## Quick Start (30 Seconds, Zero `pip` Deps)
+## Quick Start (5 Seconds, Zero Dependencies)
 
+### Option A: Run Instantly with `uvx` (No Install)
 ```bash
-# 1. Clone the repository
-git clone https://github.com/mengguoying1/agent-warroom.git
-cd agent-warroom
+uvx agent-warroom start --open
+```
 
-# 2. Install in editable mode (zero third-party packages!)
-pip install -e . --no-deps
-
-# 3. Initialize your local hub (~/.agent-warroom)
+### Option B: Install from PyPI
+```bash
+pip install agent-warroom
 agent-warroom init
-
-# 4. Launch the local War-Room UI
 agent-warroom start --open
 ```
 
-> Or run directly without installing:
-> ```bash
-> python -m agent_warroom.cli start
-> ```
+### Option C: From Source
+```bash
+git clone https://github.com/mengguoying1/agent-warroom.git
+cd agent-warroom
+pip install -e . --no-deps
+agent-warroom start --open
+```
 
 ---
 

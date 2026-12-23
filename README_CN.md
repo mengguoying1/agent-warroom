@@ -3,6 +3,7 @@
 **零外部依赖、纯本机优先的多智能体协同作战室 · 共享记忆中心 · Git Worktree 隔离 · DAG 依赖流水线 · Agent 点对点消息总线。**
 
 [![CI](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml/badge.svg)](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/agent-warroom.svg)](https://pypi.org/project/agent-warroom/)
 [![M8ven Score](https://m8ven.ai/badge/mcp/mengguoying1-agent-warroom-kawxje?v=ab53920000b5a4db77e67de92c758d63)](https://m8ven.ai/mcp/mengguoying1-agent-warroom-kawxje?s=readme)
 [![Glama MCP Server](https://glama.ai/mcp/servers/mengguoying1/agent-warroom/badges/score.svg)](https://glama.ai/mcp/servers/mengguoying1/agent-warroom)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
@@ -51,26 +52,26 @@
 
 ---
 
-## 30 秒快速启动
+## 5 秒快速启动（零第三方依赖）
 
+### 方式 A：`uvx` 一行免安装秒跑
 ```bash
-# 1. 克隆仓库
-git clone https://github.com/mengguoying1/agent-warroom.git
-cd agent-warroom
+uvx agent-warroom start --open
+```
 
-# 2. 安装（零第三方依赖）
-pip install -e . --no-deps
-
-# 3. 初始化本地数据中心 (~/.agent-warroom)
+### 方式 B：直接从 PyPI 安装
+```bash
+pip install agent-warroom
 agent-warroom init
-
-# 4. 启动本机作战室并打开浏览器
 agent-warroom start --open
 ```
 
-也可以不安装直接运行：
+### 方式 C：源码运行
 ```bash
-python -m agent_warroom.cli start
+git clone https://github.com/mengguoying1/agent-warroom.git
+cd agent-warroom
+pip install -e . --no-deps
+agent-warroom start --open
 ```
 
 ---
