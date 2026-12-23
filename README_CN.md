@@ -4,6 +4,7 @@
 
 [![CI](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml/badge.svg)](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml)
 [![M8ven Score](https://m8ven.ai/badge/mcp/mengguoying1-agent-warroom-kawxje?v=ab53920000b5a4db77e67de92c758d63)](https://m8ven.ai/mcp/mengguoying1-agent-warroom-kawxje?s=readme)
+[![Glama MCP Server](https://glama.ai/mcp/servers/mengguoying1/agent-warroom/badge)](https://glama.ai/mcp/servers/mengguoying1/agent-warroom)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![零外部依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-0%20(%E7%BA%AF%E6%A0%87%E5%87%86%E5%BA%93)-brightgreen.svg)](#)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -79,6 +80,8 @@ python -m unittest discover -s tests -v
 ---
 
 ## 支持项目
+
+你也可以在 [Glama MCP 目录页](https://glama.ai/mcp/servers/mengguoying1/agent-warroom) 浏览全部 13 个 MCP 工具、查看评分，并通过 [MCP Inspector](https://glama.ai/mcp/inspector) 在线测试。
 
 如果 **AgentWarRoom** 帮你把本机多智能体彻底打通了，欢迎点一颗 ⭐ **Star** 支持一下，也欢迎提交 PR 适配更多本地智能体！
 

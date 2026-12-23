@@ -4,6 +4,7 @@
 
 [![CI](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml/badge.svg)](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml)
 [![M8ven Score](https://m8ven.ai/badge/mcp/mengguoying1-agent-warroom-kawxje?v=ab53920000b5a4db77e67de92c758d63)](https://m8ven.ai/mcp/mengguoying1-agent-warroom-kawxje?s=readme)
+[![Glama MCP Server](https://glama.ai/mcp/servers/mengguoying1/agent-warroom/badge)](https://glama.ai/mcp/servers/mengguoying1/agent-warroom)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-0%20(stdlib%20only)-brightgreen.svg)](#)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -141,6 +142,8 @@ python -m unittest discover -s tests -v
 ---
 
 ## Star & Support
+
+You can also browse all 13 MCP tools, inspect the quality score, and test the server online via [Glama MCP Server Listing](https://glama.ai/mcp/servers/mengguoying1/agent-warroom) and [MCP Inspector](https://glama.ai/mcp/inspector).
 
 If **AgentWarRoom** helps you unify your local AI agents without Docker bloat, please consider giving it a ⭐ on GitHub — PRs and agent adapters are very welcome!
 
