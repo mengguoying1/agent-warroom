@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mengguoying1/agent-warroom",
+  "description": "Zero-dependency local-first Multi-Agent War-Room & MCP hub with FTS5 shared memory, Git Worktree isolation, DAG pipelines, and inter-agent messaging bus.",
+  "repository": {
+    "url": "https://github.com/mengguoying1/agent-warroom",
+    "source": "github"
+  },
+  "version": "0.4.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "agent-warroom",
+      "version": "0.4.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp-orchestrator"
+        }
+      ]
+    }
+  ]
+}

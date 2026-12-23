@@ -1,0 +1,63 @@
+{
+  "commander": "commander",
+  "max_parallel_workers": 2,
+  "agents": {
+    "commander": {
+      "name": "Commander (Lead Agent)",
+      "dispatch_mode": "commander",
+      "strengths": ["strategic planning", "task decomposition", "final synthesis"],
+      "keywords": ["plan", "orchestrate", "review"]
+    },
+    "codex": {
+      "name": "Codex CLI",
+      "dispatch_mode": "auto_cli",
+      "cli_bin": "codex",
+      "strengths": ["large-scale coding", "refactoring", "unit tests"],
+      "keywords": ["code", "refactor", "test", "bug", "fix"]
+    },
+    "claude": {
+      "name": "Claude Code CLI",
+      "dispatch_mode": "auto_cli",
+      "cli_bin": "claude",
+      "strengths": ["architecture", "security audit", "technical writing"],
+      "keywords": ["architecture", "audit", "security", "docs"]
+    },
+    "gemini": {
+      "name": "Gemini CLI",
+      "dispatch_mode": "auto_cli",
+      "cli_bin": "gemini",
+      "command_template": ["{cli}", "-p", "{prompt}"],
+      "input_mode": "arg",
+      "strengths": ["long-context analysis", "multimodal", "research"],
+      "keywords": ["gemini", "research", "multimodal"]
+    },
+    "aider": {
+      "name": "Aider CLI",
+      "dispatch_mode": "auto_cli",
+      "cli_bin": "aider",
+      "command_template": ["{cli}", "--yes", "--no-auto-commits", "--message", "{prompt}"],
+      "input_mode": "arg",
+      "strengths": ["git-native editing", "fast patches"],
+      "keywords": ["aider", "patch", "edit"]
+    },
+    "opencode": {
+      "name": "OpenCode CLI",
+      "dispatch_mode": "auto_cli",
+      "cli_bin": "opencode",
+      "command_template": ["{cli}", "run", "{prompt}"],
+      "input_mode": "arg",
+      "strengths": ["multi-provider coding", "terminal workflows"],
+      "keywords": ["opencode", "cli"]
+    },
+    "ollama": {
+      "name": "Ollama Local Model",
+      "dispatch_mode": "auto_cli",
+      "cli_bin": "ollama",
+      "command_template": ["{cli}", "run", "{model}"],
+      "default_model": "qwen2.5-coder:7b",
+      "input_mode": "stdin",
+      "strengths": ["100% offline", "zero API cost", "private local inference"],
+      "keywords": ["ollama", "offline", "local"]
+    }
+  }
+}

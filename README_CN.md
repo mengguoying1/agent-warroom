@@ -38,6 +38,10 @@
 
 ## 核心特性
 
+- **🧠 AI 总管总体规划大脑与审批门控**：配置接口后，总管先输出「总体思路 + 分步选人理由 + `depends_on` 依赖图 + 验收标准」，带依赖自动跑 DAG，关闭「Auto-Run」可先审方案再一键放行。
+- **🔌 声明式多 Agent CLI 适配器**：在 `roster.json` 里用 `command_template` 一行接入 **Codex、Claude Code、Gemini CLI、Aider、OpenCode、Ollama 本地模型** 及任意自定义 CLI，无需改一行 Python 代码（模板见 [examples/roster.adapters.example.json](examples/roster.adapters.example.json)）。
+- **🖼️ 截图粘贴多模态（`Ctrl+V`）**：聊天室直接 `Ctrl+V` 贴图或上传本地截图，纯本机存储并自动透传给 Codex（`-i`）、视觉接口及桌面端接力卡。
+- **📥 一键导出协作战报**：随时点击顶部 **Export Report**（`GET /api/export/report`）把 DAG 进度、成员产出、Agent Bus 私信与 Token 账单导出为结构化 Markdown 复盘报告。
 - **🌿 Git Worktree 自动分支隔离**：开启写文件模式后，并行派单自动为每个智能体分配独立 `.agent-worktrees/<任务>-<成员>` 目录与 `agent/*` 分支，彻底告别写冲突；支持一键看 Diff、`--no-ff` 合并、冲突自动回滚与清理。
 - **🔗 DAG 依赖流水线引擎**：支持 `depends_on` 多阶段编排、Kahn 拓扑排序环检测、上游失败自动阻断下游、上游交付物自动注入下游上下文；在群聊直接输入箭头语法（如 `@codex 分析架构 -> @desktop-b 写发布文案`）即可秒建流水线。
 - **📨 Agent 点对点消息总线（Agent Bus）**：基于 SQLite WAL 的结构化跨智能体通信（`agent_send` / `agent_inbox`），同时提供 MCP / CLI / HTTP 接口，作战室实时留痕并在目标智能体领单时自动注入未读私信与最近群聊上下文。

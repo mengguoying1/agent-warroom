@@ -49,6 +49,27 @@ DEFAULT_ROSTER: dict[str, Any] = {
             "keywords": ["architecture", "design", "audit", "security", "docs", "架构", "审计", "文档"],
             "default_timeout_sec": 240,
         },
+        "gemini": {
+            "name": "Gemini CLI",
+            "dispatch_mode": "auto_cli",
+            "cli_bin": "gemini",
+            "command_template": ["{cli}", "-p", "{prompt}"],
+            "input_mode": "arg",
+            "strengths": ["large-context analysis", "multimodal", "web research"],
+            "keywords": ["gemini", "research", "multimodal", "long-context", "调研"],
+            "default_timeout_sec": 240,
+        },
+        "ollama": {
+            "name": "Ollama Local LLM",
+            "dispatch_mode": "auto_cli",
+            "cli_bin": "ollama",
+            "command_template": ["{cli}", "run", "{model}"],
+            "default_model": "qwen2.5-coder:7b",
+            "input_mode": "stdin",
+            "strengths": ["100% offline inference", "zero API cost", "local privacy"],
+            "keywords": ["ollama", "offline", "local-llm", "离线"],
+            "default_timeout_sec": 240,
+        },
         "deepseek": {
             "name": "DeepSeek / Reasoning Agent",
             "dispatch_mode": "handoff",
@@ -480,7 +501,7 @@ def run_mcp_stdio() -> None:
             res: Any = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "agent-warroom-orchestrator", "version": "0.3.2"},
+                "serverInfo": {"name": "agent-warroom-orchestrator", "version": "0.4.0"},
             }
         elif method == "notifications/initialized":
             continue

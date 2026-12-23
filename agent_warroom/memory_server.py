@@ -361,7 +361,7 @@ def run_mcp_stdio(store: MemoryStore | None = None) -> None:
             res: Any = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "agent-warroom-memory", "version": "0.3.2"},
+                "serverInfo": {"name": "agent-warroom-memory", "version": "0.4.0"},
             }
         elif method == "notifications/initialized":
             continue

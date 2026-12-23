@@ -38,6 +38,10 @@ Developers today juggle multiple AI coding & desktop agents — **Codex CLI, Cla
 
 ## Core Features
 
+- **🧠 AI Master Planner & Plan Approval** — Optional LLM-powered Commander produces a structured strategy, step-by-step agent assignments with reasons, `depends_on` auto-DAG wiring, and acceptance criteria — with toggleable human-in-the-loop approval before execution.
+- **🔌 Declarative Multi-Agent Adapters** — Plug in **Codex CLI, Claude Code, Gemini CLI, Aider, OpenCode, Ollama**, or any custom local CLI via JSON `command_template` in [examples/roster.adapters.example.json](examples/roster.adapters.example.json) — zero Python edits required.
+- **🖼️ Multimodal Screenshot Paste (`Ctrl+V`)** — Paste or upload screenshots right into the War-Room composer; images are stored locally and forwarded to Codex (`-i`), Vision APIs, and desktop handoff cards.
+- **📥 One-Click Collaboration Audit Export** — Export any session's DAG pipelines, worker runs, Agent Bus messages, and token/cost ledger as a clean Markdown report (`GET /api/export/report`).
 - **🌿 Automatic Git Worktree Isolation** — Parallel `workspace-write` agents automatically run in isolated `.agent-worktrees/<task>-<agent>` branches (`agent/...`), eliminating concurrent write conflicts, with one-click diff inspection, `--no-ff` merge, auto-abort on conflict, and cleanup.
 - **🔗 DAG Dependency Pipelines** — Orchestrate multi-stage workflows with `depends_on`, Kahn's topological sort cycle detection, transitive failure blocking, automatic upstream-to-downstream deliverable forwarding, and inline arrow syntax (`@codex analyze -> @desktop-b write summary`).
 - **📨 Inter-Agent Messaging Bus (Agent Bus)** — Structured peer-to-peer messaging (`agent_send` / `agent_inbox`) backed by SQLite WAL, exposed via MCP + CLI + HTTP API, mirrored live in the War-Room chat, and auto-injected into target agent prompts along with recent group chat context.

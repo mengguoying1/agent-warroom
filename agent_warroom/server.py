@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
-"""Local Multi-Agent War-Room HTTP + SSE Server.
+"""Local Multi-Agent War-Room HTTP + SSE Server (v0.4.0).
 
 Pure Python stdlib (ThreadingHTTPServer + SSE + SQLite WAL).
 Strictly bound to 127.0.0.1 by default (~20 MB RAM, zero cloud uploads).
+
+v0.4.0 capabilities:
+- AI Master Planner (strategic overview, step breakdown, dependencies -> auto-DAG)
+- Declarative CLI Adapter Engine (Codex, Claude, Gemini, Aider, OpenCode, Ollama, custom)
+- Multimodal Screenshot Paste / Upload (POST /api/upload, GET /uploads/<file>)
+- One-Click Collaboration Audit / Replay Export (GET /api/export/report)
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import json
+import mimetypes
 import os
 import queue
 import re
+import secrets
 import subprocess
 import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,13 +37,65 @@ from . import dag_engine as dage
 from . import orchestrator_server as orch
 from . import quota_tracker as qt
 from . import worktree_manager as wtm
-from .config import STATIC_DIR, ensure_hub_layout
+from .config import STATIC_DIR, ensure_hub_layout, get_warroom_dir
 from .memory_server import MemoryStore
 from .warroom_store import WarRoomStore, now_iso
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18790
 INDEX_HTML = STATIC_DIR / "index.html"
+
+
+def uploads_dir() -> Path:
+    d = get_warroom_dir() / "uploads"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def build_adapter_command(
+    agent: str,
+    spec: dict[str, Any],
+    cli_path: str,
+    exec_cwd: str,
+    mode: str,
+    full_prompt: str,
+    attachments: list[dict[str, Any]] | None = None,
+) -> tuple[list[str], str | None]:
+    """Build ``(cmd_list, stdin_text_or_None)`` for built-in or declarative CLI adapters."""
+    template = spec.get("command_template")
+    if isinstance(template, list) and template:
+        model = str(spec.get("default_model", "") or "")
+        mapping = {
+            "{cli}": cli_path,
+            "{cwd}": exec_cwd,
+            "{mode}": mode,
+            "{model}": model,
+            "{prompt}": full_prompt,
+        }
+        cmd = []
+        for token in template:
+            t = str(token)
+            for k, v in mapping.items():
+                t = t.replace(k, v)
+            cmd.append(t)
+        input_mode = str(spec.get("input_mode", "stdin")).lower()
+        return cmd, (full_prompt if input_mode == "stdin" else None)
+
+    if agent == "codex":
+        sandbox_flag = "read-only" if mode == "readonly" else "workspace-write"
+        img_flags: list[str] = []
+        for a in (attachments or [])[:4]:
+            if a.get("path") and Path(a["path"]).is_file():
+                img_flags.extend(["-i", str(a["path"])])
+        cmd = [cli_path, "exec", "-C", exec_cwd, "-s", sandbox_flag, "--skip-git-repo-check", "--ephemeral", *img_flags, "-"]
+        return cmd, full_prompt
+
+    if agent == "claude":
+        perm = "plan" if mode == "readonly" else "acceptEdits"
+        cmd = [cli_path, "-p", "--no-session-persistence", "--permission-mode", perm, full_prompt]
+        return cmd, None
+
+    return [cli_path], full_prompt
 
 
 class EventBroker:
@@ -183,6 +245,56 @@ class WarRoomEngine:
             "default_cwd": str(Path.cwd()),
         }
 
+    def export_audit_report(self) -> str:
+        """Generate a clean Markdown collaboration audit & replay report."""
+        ts = now_iso()
+        dags = self.store.list_dag_runs(limit=10)
+        runs = self.store.list_runs(limit=20)
+        usage = self.store.summarize_usage_by_agent()
+        msgs = self.store.list_messages(limit=30)
+
+        lines = [
+            "# AgentWarRoom Collaboration Audit Report",
+            "",
+            f"- **Generated**: `{ts}`",
+            f"- **Recent Runs**: {len(runs)} | **DAG Pipelines**: {len(dags)}",
+            "",
+            "## 1. Token & Cost Summary",
+            "",
+        ]
+        if usage:
+            for ag, u in usage.items():
+                lines.append(
+                    f"- **{self._display_name(ag)}** (`{ag}`): {u['calls']} calls · "
+                    f"{u['total_tokens']:,} tokens (in {u['input_tokens']:,} / out {u['output_tokens']:,}) · `${u['cost_usd']:.4f}`"
+                )
+        else:
+            lines.append("- No token usage recorded yet.")
+
+        lines.extend(["", "## 2. DAG Dependency Pipelines", ""])
+        if dags:
+            for d in dags:
+                lines.append(f"### `{d['run_id']}` — {d['goal']} (`{d['status']}`)")
+                for n in d.get("nodes") or []:
+                    deps = ", ".join(n.get("depends_on") or []) or "none"
+                    lines.append(f"- **`{n['node_id']}`** ({n['agent']}) · `{n['status']}` · deps: `{deps}`")
+        else:
+            lines.append("- No DAG pipelines recorded.")
+
+        lines.extend(["", "## 3. Recent Worker Runs", ""])
+        if runs:
+            for r in runs[:15]:
+                lines.append(f"- **`{r['task_id']}`** · `{r['agent']}` · `{r['status']}` ({r['progress_pct']}%) — {r['stage']}")
+        else:
+            lines.append("- No worker runs recorded.")
+
+        lines.extend(["", "## 4. War-Room Timeline (Latest Messages)", ""])
+        for m in msgs[-20:]:
+            preview = str(m.get("content") or "").strip().replace("\n", " ")[:180]
+            lines.append(f"- `[{str(m.get('created_at', ''))[11:19]}]` **{m.get('sender_name') or m.get('sender')}** (`{m.get('msg_type')}`): {preview}")
+
+        return "\n".join(lines) + "\n"
+
     def stop_run(self, run_id: str) -> dict[str, Any]:
         with self._lock:
             self._stop_flags.add(run_id)
@@ -206,6 +318,105 @@ class WarRoomEngine:
         cleaned = re.sub(r"@([A-Za-z0-9_-]+)\s*", "", text).strip()
         return found, (cleaned or text.strip())
 
+    def _ai_generate_master_plan(self, goal: str, ready_auto: set[str]) -> dict[str, Any] | None:
+        """Optional LLM-powered strategic planner when ANTHROPIC_BASE_URL + key are configured."""
+        base_url = os.environ.get("ANTHROPIC_BASE_URL", "").strip().rstrip("/")
+        api_key = os.environ.get("ANTHROPIC_AUTH_TOKEN", "").strip() or os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        model_name = os.environ.get("ANTHROPIC_MODEL", "").strip()
+        if not (base_url and api_key and model_name):
+            return None
+
+        roster = orch.load_roster().get("agents") or {}
+        agent_desc = "\n".join(
+            f"- {aid} ({'auto' if aid in ready_auto else 'handoff'}): {', '.join(spec.get('strengths') or [])}"
+            for aid, spec in roster.items()
+            if aid != "commander"
+        )
+        sys_prompt = (
+            "You are the Lead Commander of AgentWarRoom. Produce a concise strategic plan as a single JSON object:\n"
+            '{"overview": "2-sentence strategy", "steps": [{"id": "step1", "agent": "<id>", "title": "short title", '
+            '"reason": "why this agent", "prompt": "actionable prompt", "depends_on": []}], '
+            '"acceptance_criteria": ["criterion 1"]}\n'
+            f"Available agents:\n{agent_desc}\nOutput JSON only."
+        )
+        payload = json.dumps({
+            "model": model_name,
+            "max_tokens": 4096,
+            "system": sys_prompt,
+            "messages": [{"role": "user", "content": goal}],
+        }, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            f"{base_url}/v1/messages",
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "x-api-key": api_key,
+                "Authorization": f"Bearer {api_key}",
+                "anthropic-version": "2023-06-01",
+            },
+            method="POST",
+        )
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            raw = "\n".join(b.get("text", "") for b in (data.get("content") or []) if b.get("type") == "text").strip()
+            m = re.search(r"\{[\s\S]*\}", raw)
+            if not m:
+                return None
+            parsed = json.loads(m.group(0))
+            valid = set(roster.keys()) - {"commander"}
+            steps = []
+            for idx, s in enumerate((parsed.get("steps") or [])[:5], 1):
+                ag = str(s.get("agent", "")).strip().lower()
+                if ag not in valid:
+                    ag = next(iter(ready_auto), next(iter(valid), "codex"))
+                pr = str(s.get("prompt", "")).strip()
+                if not pr:
+                    continue
+                steps.append({
+                    "id": str(s.get("id") or f"step{idx}").strip(),
+                    "agent": ag,
+                    "title": str(s.get("title") or pr[:24]).strip(),
+                    "reason": str(s.get("reason") or "Capability match").strip(),
+                    "prompt": pr,
+                    "depends_on": [str(d).strip() for d in (s.get("depends_on") or []) if str(d).strip()],
+                })
+            if not steps:
+                return None
+            return {
+                "overview": str(parsed.get("overview") or "").strip(),
+                "steps": steps,
+                "acceptance_criteria": [str(x).strip() for x in (parsed.get("acceptance_criteria") or []) if str(x).strip()],
+            }
+        except Exception:
+            return None
+
+    def execute_plan_items(self, items: list[dict[str, Any]], goal: str = "Approved Commander Plan") -> dict[str, Any]:
+        if not items:
+            return {"ok": False, "error": "No plan items"}
+        if any(it.get("depends_on") for it in items):
+            first = items[0]
+            return self.start_dag_run(
+                goal=goal,
+                nodes=items,
+                cwd=str(first.get("cwd") or ""),
+                mode=str(first.get("mode") or "readonly"),
+                use_worktree=bool(first.get("use_worktree", True)),
+            )
+        run_ids = [
+            self._dispatch_async(
+                agent=it["agent"],
+                prompt=it["prompt"],
+                cwd=it.get("cwd") or str(Path.cwd()),
+                mode=it.get("mode") or "readonly",
+                use_worktree=bool(it.get("use_worktree", True)),
+                attachments=it.get("attachments") or [],
+            )
+            for it in items
+        ]
+        return {"ok": True, "run_ids": run_ids}
+
     def handle_user_chat(
         self,
         text: str,
@@ -213,17 +424,21 @@ class WarRoomEngine:
         mode: str = "readonly",
         auto_execute: bool = True,
         use_worktree: bool = True,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         text = (text or "").strip()
-        if not text:
-            return {"ok": False, "error": "Message cannot be empty"}
+        atts = [a for a in (attachments or []) if isinstance(a, dict) and a.get("path")]
+        if not text and not atts:
+            return {"ok": False, "error": "Message and attachments cannot both be empty"}
+        if not text and atts:
+            text = "Please inspect the attached screenshot."
         work_dir = cwd if (cwd and Path(cwd).is_dir()) else str(Path.cwd())
         if mode not in ("readonly", "workspace-write"):
             mode = "readonly"
 
-        user_msg = self.post_and_emit("user", text, msg_type="chat", meta={"cwd": work_dir, "mode": mode})
+        user_msg = self.post_and_emit("user", text, msg_type="chat", meta={"cwd": work_dir, "mode": mode, "attachments": atts})
 
-        # Inline arrow DAG syntax: "@codex analyze -> @desktop-b write announcement"
+        # Inline arrow DAG syntax: "@codex analyze -> @desktop-b write summary"
         if "->" in text or "→" in text:
             segs = [s.strip() for s in re.split(r"\s*(?:->|→)\s*", text) if s.strip()]
             if len(segs) >= 2:
@@ -246,14 +461,48 @@ class WarRoomEngine:
         if mentions:
             dispatched = []
             for ag in mentions:
-                self._dispatch_async(ag, cleaned, work_dir, mode, use_worktree=use_worktree)
+                self._dispatch_async(ag, cleaned, work_dir, mode, use_worktree=use_worktree, attachments=atts)
                 dispatched.append(ag)
             return {"ok": True, "user_message": user_msg, "dispatched": dispatched}
 
-        # Auto-route via Commander with live load balancing across idle CLI agents
+        # Auto-plan via Commander (AI Master Planner if configured, else load-balanced router)
+        ready_auto = {a["id"] for a in orch.get_full_roster()["agents"] if a["ready_for_auto_dispatch"] and a["id"] != "commander"}
+        ai_plan = self._ai_generate_master_plan(text, ready_auto)
+        if ai_plan:
+            steps = ai_plan["steps"]
+            has_deps = any(s.get("depends_on") for s in steps)
+            lines = ["### 👑 Commander Master Plan", ""]
+            if ai_plan.get("overview"):
+                lines.append(f"**Strategy**: {ai_plan['overview']}\n")
+            plan_items = []
+            for idx, s in enumerate(steps, 1):
+                dep_str = f" (depends on `{','.join(s['depends_on'])}`)" if s.get("depends_on") else ""
+                lines.append(f"{idx}. **`{s['id']}` · {s['title']}** → `{s['agent']}`{dep_str} — *{s['reason']}*\n   > {s['prompt']}")
+                plan_items.append({
+                    "id": s["id"],
+                    "agent": s["agent"],
+                    "prompt": s["prompt"],
+                    "depends_on": s.get("depends_on") or [],
+                    "cwd": work_dir,
+                    "mode": mode,
+                    "use_worktree": use_worktree,
+                    "attachments": atts,
+                })
+            if ai_plan.get("acceptance_criteria"):
+                lines.append("\n**Acceptance Criteria**:")
+                lines.extend(f"- {c}" for c in ai_plan["acceptance_criteria"])
+            self.post_and_emit(
+                "commander",
+                "\n".join(lines),
+                msg_type="plan",
+                meta={"plan_items": plan_items, "auto_execute": auto_execute, "is_dag": has_deps},
+            )
+            if auto_execute:
+                self.execute_plan_items(plan_items, goal=text)
+            return {"ok": True, "user_message": user_msg, "dispatched": [s["agent"] for s in steps]}
+
         sc = orch.score_subtask(text)
         target = sc["recommended_agent"]
-        ready_auto = {a["id"] for a in orch.get_full_roster()["agents"] if a["ready_for_auto_dispatch"] and a["id"] != "commander"}
         with self._lock:
             busy_ids = set(self._active_procs.keys())
         busy_agents = {r["agent"] for rid in busy_ids if (r := self.store.get_run(rid))}
@@ -262,14 +511,24 @@ class WarRoomEngine:
             if alt in ready_auto and alt not in busy_agents:
                 target = alt
 
+        plan_items = [{
+            "id": "step1",
+            "agent": target,
+            "prompt": text,
+            "depends_on": [],
+            "cwd": work_dir,
+            "mode": mode,
+            "use_worktree": use_worktree,
+            "attachments": atts,
+        }]
         self.post_and_emit(
             "commander",
             f"**Commander routed task to `{target}`** (`mode={mode}`, `worktree={use_worktree}`):\n> {text}",
             msg_type="plan",
-            meta={"auto_execute": auto_execute},
+            meta={"plan_items": plan_items, "auto_execute": auto_execute},
         )
         if auto_execute:
-            self._dispatch_async(target, text, work_dir, mode, use_worktree=use_worktree)
+            self._dispatch_async(target, text, work_dir, mode, use_worktree=use_worktree, attachments=atts)
         return {"ok": True, "user_message": user_msg, "dispatched": [target]}
 
     # -------------------- DAG Pipeline Engine --------------------
@@ -397,14 +656,21 @@ class WarRoomEngine:
         use_worktree: bool = False,
         dag_ctx: tuple[str, str] | None = None,
         extra_context: str = "",
+        attachments: list[dict[str, Any]] | None = None,
     ) -> str:
         roster = orch.load_roster()
         spec = (roster.get("agents") or {}).get(agent, {"name": agent, "dispatch_mode": "handoff"})
         health = orch.probe_agent_health(agent, spec)
+        att_list = attachments or []
+        att_note = ""
+        if att_list:
+            att_note = "## Attached Screenshots (Local Paths)\n" + "\n".join(
+                f"- {a.get('name') or 'screenshot'}: `{a.get('path')}`" for a in att_list if a.get("path")
+            )
 
         if not health["ready_for_auto_dispatch"] or spec.get("dispatch_mode") != "auto_cli":
             mem_ctx = orch.fetch_memory_context(prompt[:40], include_core=False)
-            combined_ctx = "\n\n".join(x for x in (mem_ctx, extra_context) if x.strip())
+            combined_ctx = "\n\n".join(x for x in (mem_ctx, att_note, extra_context) if x.strip())
             ho = orch.create_handoff(agent=agent, title=prompt[:60], prompt=prompt, cwd=cwd, context_notes=combined_ctx, reason=health["status_note"])
             tid = ho["task_id"]
             run = self.store.upsert_run(
@@ -445,7 +711,7 @@ class WarRoomEngine:
         self.emit_run(run)
         threading.Thread(
             target=self._run_cli_worker_thread,
-            args=(tid, agent, spec, health["cli_path"], prompt, cwd, mode, use_worktree, dag_ctx, extra_context),
+            args=(tid, agent, spec, health["cli_path"], prompt, cwd, mode, use_worktree, dag_ctx, extra_context, att_list),
             daemon=True,
         ).start()
         return tid
@@ -462,6 +728,7 @@ class WarRoomEngine:
         use_worktree: bool,
         dag_ctx: tuple[str, str] | None,
         extra_context: str,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> None:
         t0 = time.monotonic()
         created = now_iso()
@@ -497,25 +764,31 @@ class WarRoomEngine:
                 dm_block = "## Unread Peer Messages (Agent Bus)\n" + "\n".join(
                     f"- From `{d['from_agent']}` [{d.get('subject') or 'message'}]: {d['body']}" for d in unread_dms
                 ) + "\n\n"
+            att_block = ""
+            if attachments:
+                att_block = "## Attached Screenshots\n" + "\n".join(f"- `{a.get('path')}`" for a in attachments if a.get("path")) + "\n\n"
 
-            full_prompt = f"{shared_ctx}\n\n{chat_ctx}{dm_block}{extra_context}\n\n## Task {tid} ({mode})\n{prompt}\n"
+            full_prompt = f"{shared_ctx}\n\n{chat_ctx}{dm_block}{att_block}{extra_context}\n\n## Task {tid} ({mode})\n{prompt}\n"
             timeout = int(spec.get("default_timeout_sec", 240))
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
 
-            if agent == "codex":
-                sandbox_flag = "read-only" if mode == "readonly" else "workspace-write"
-                cmd = [cli_path, "exec", "-C", exec_cwd, "-s", sandbox_flag, "--skip-git-repo-check", "--ephemeral", "-"]
-            elif agent == "claude":
-                perm = "plan" if mode == "readonly" else "acceptEdits"
-                cmd = [cli_path, "-p", "--no-session-persistence", "--permission-mode", perm]
-            else:
-                cmd = [cli_path]
-
-            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=exec_cwd, text=True, encoding="utf-8", errors="replace", env=env)
+            cmd, stdin_data = build_adapter_command(agent, spec, cli_path, exec_cwd, mode, full_prompt, attachments)
+            self.emit_run(self.store.append_run_log(tid, f"Running {agent}", f"cmd={Path(cmd[0]).name}", 25) or {})
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=exec_cwd,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+            )
             with self._lock:
                 self._active_procs[tid] = proc
-            out, err = proc.communicate(input=full_prompt, timeout=timeout)
+            out, err = proc.communicate(input=stdin_data, timeout=timeout)
             rc = proc.returncode
             result_text = (out or "").strip()
             if rc != 0:
@@ -615,8 +888,34 @@ def make_handler(engine: WarRoomEngine) -> type[BaseHTTPRequestHandler]:
                 self.wfile.write(body)
                 return
 
+            if path.startswith("/uploads/"):
+                fname = Path(urllib.parse.unquote(path[len("/uploads/") :])).name
+                fpath = uploads_dir() / fname
+                if not fname or not fpath.is_file():
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                mime = mimetypes.guess_type(str(fpath))[0] or "application/octet-stream"
+                data = fpath.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
             if path == "/api/state":
                 self._send_json(engine.get_full_state())
+                return
+
+            if path == "/api/export/report":
+                md = engine.export_audit_report().encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="warroom-audit-report.md"')
+                self.send_header("Content-Length", str(len(md)))
+                self.end_headers()
+                self.wfile.write(md)
                 return
 
             if path == "/api/dag/list":
@@ -675,6 +974,31 @@ def make_handler(engine: WarRoomEngine) -> type[BaseHTTPRequestHandler]:
                 self._send_json({"ok": False, "error": f"Invalid JSON: {exc}"}, 400)
                 return
 
+            if path == "/api/upload":
+                data_url = str(body.get("data_base64", "") or "").strip()
+                orig_name = str(body.get("filename", "screenshot.png") or "screenshot.png")
+                mime = str(body.get("mime_type", "image/png") or "image/png")
+                if "," in data_url and data_url.startswith("data:"):
+                    hdr, data_url = data_url.split(",", 1)
+                    if ";" in hdr:
+                        mime = hdr.split(";")[0].replace("data:", "") or mime
+                try:
+                    raw_bytes = base64.b64decode(data_url)
+                except Exception as exc:
+                    self._send_json({"ok": False, "error": f"Invalid base64 image: {exc}"}, 400)
+                    return
+                if len(raw_bytes) > 15 * 1024 * 1024:
+                    self._send_json({"ok": False, "error": "Image exceeds 15 MB limit"}, 400)
+                    return
+                ext = mimetypes.guess_extension(mime) or Path(orig_name).suffix or ".png"
+                if ext == ".jpe":
+                    ext = ".jpg"
+                fname = f"img_{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}_{secrets.token_hex(3)}{ext}"
+                fpath = uploads_dir() / fname
+                fpath.write_bytes(raw_bytes)
+                self._send_json({"ok": True, "name": orig_name, "url": f"/uploads/{fname}", "path": str(fpath), "mime_type": mime})
+                return
+
             if path == "/api/chat":
                 res = engine.handle_user_chat(
                     text=str(body.get("text", "")),
@@ -682,7 +1006,13 @@ def make_handler(engine: WarRoomEngine) -> type[BaseHTTPRequestHandler]:
                     mode=str(body.get("mode", "readonly")),
                     auto_execute=bool(body.get("auto_execute", True)),
                     use_worktree=bool(body.get("use_worktree", True)),
+                    attachments=list(body.get("attachments") or []),
                 )
+                self._send_json(res, 200 if res.get("ok") else 400)
+                return
+
+            if path == "/api/plan/execute":
+                res = engine.execute_plan_items(list(body.get("items") or []), goal=str(body.get("goal") or "Approved Commander Plan"))
                 self._send_json(res, 200 if res.get("ok") else 400)
                 return
 
@@ -695,6 +1025,10 @@ def make_handler(engine: WarRoomEngine) -> type[BaseHTTPRequestHandler]:
                     use_worktree=bool(body.get("use_worktree", True)),
                 )
                 self._send_json(res, 200 if res.get("ok") else 400)
+                return
+
+            if path == "/api/stop":
+                self._send_json(engine.stop_run(str(body.get("run_id", ""))))
                 return
 
             if path == "/api/handoff/submit":
