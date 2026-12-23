@@ -358,7 +358,17 @@ def agent_send_message(
 # -------------------- Minimal MCP Stdio Server --------------------
 
 MCP_TOOLS = [
-    {"name": "orchestrator_roster", "description": "List all configured agents and live CLI readiness.", "inputSchema": {"type": "object", "properties": {}}},
+    {
+        "name": "orchestrator_roster",
+        "description": "List all configured agents and live CLI readiness.",
+        "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    },
     {
         "name": "orchestrator_plan",
         "description": "Route subtasks to the best-suited agents by capability.",
@@ -366,6 +376,12 @@ MCP_TOOLS = [
             "type": "object",
             "properties": {"goal": {"type": "string"}, "subtasks": {"type": "array", "items": {"type": "string"}}, "cwd": {"type": "string"}},
             "required": ["goal", "subtasks"],
+        },
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
         },
     },
     {
@@ -375,6 +391,12 @@ MCP_TOOLS = [
             "type": "object",
             "properties": {"task_id": {"type": "string"}, "result": {"type": "string"}, "completed_by": {"type": "string"}},
             "required": ["task_id", "result"],
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
         },
     },
     {
@@ -391,6 +413,12 @@ MCP_TOOLS = [
             },
             "required": ["from_agent", "to_agent", "body"],
         },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "agent_inbox",
@@ -400,11 +428,23 @@ MCP_TOOLS = [
             "properties": {"agent": {"type": "string"}, "unread_only": {"type": "boolean", "default": True}, "mark_read": {"type": "boolean", "default": True}},
             "required": ["agent"],
         },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": False,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "worktree_list",
         "description": "List isolated Git worktree branches for a repository.",
         "inputSchema": {"type": "object", "properties": {"cwd": {"type": "string"}}, "required": ["cwd"]},
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "worktree_merge",
@@ -413,6 +453,12 @@ MCP_TOOLS = [
             "type": "object",
             "properties": {"repo_root": {"type": "string"}, "worktree_path": {"type": "string"}, "branch": {"type": "string"}, "remove_after": {"type": "boolean", "default": True}},
             "required": ["repo_root", "worktree_path", "branch"],
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": False,
         },
     },
 ]
@@ -434,7 +480,7 @@ def run_mcp_stdio() -> None:
             res: Any = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "agent-warroom-orchestrator", "version": "0.3.0"},
+                "serverInfo": {"name": "agent-warroom-orchestrator", "version": "0.3.2"},
             }
         elif method == "notifications/initialized":
             continue

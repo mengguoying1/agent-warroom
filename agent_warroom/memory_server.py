@@ -265,6 +265,12 @@ MCP_TOOLS = [
         "name": "memory_get_core",
         "description": "Read the shared cross-agent CORE_PROFILE.md.",
         "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_search",
@@ -274,11 +280,23 @@ MCP_TOOLS = [
             "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "default": 8}},
             "required": ["query"],
         },
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_get",
         "description": "Read full content of a shared memory note by ID.",
         "inputSchema": {"type": "object", "properties": {"note_id": {"type": "string"}}, "required": ["note_id"]},
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_remember",
@@ -294,16 +312,34 @@ MCP_TOOLS = [
             },
             "required": ["title", "content"],
         },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_list",
         "description": "List all shared memory notes.",
         "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
     {
         "name": "memory_delete",
         "description": "Delete a shared memory note by ID.",
         "inputSchema": {"type": "object", "properties": {"note_id": {"type": "string"}}, "required": ["note_id"]},
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
     },
 ]
 
@@ -325,7 +361,7 @@ def run_mcp_stdio(store: MemoryStore | None = None) -> None:
             res: Any = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "agent-warroom-memory", "version": "0.3.0"},
+                "serverInfo": {"name": "agent-warroom-memory", "version": "0.3.2"},
             }
         elif method == "notifications/initialized":
             continue
