@@ -54,10 +54,11 @@
 
 ## 5 秒快速启动（零第三方依赖）
 
-### 方式 A：`uvx` 一行免安装秒跑
+### 方式 A：`uvx` 一行免安装启动独立桌面窗口（零 Electron）
 ```bash
-uvx agent-warroom start --open
+uvx agent-warroom start --app
 ```
+> 自动以无地址栏独立桌面窗口 + 专属任务栏图标打开（基于 Edge/Chrome `--app` 模式），如需普通浏览器标签页改用 `--open`。
 
 ### 方式 B：直接从 PyPI 安装
 ```bash

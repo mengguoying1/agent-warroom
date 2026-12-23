@@ -77,10 +77,11 @@ flowchart TB
 
 ## Quick Start (5 Seconds, Zero Dependencies)
 
-### Option A: Run Instantly with `uvx` (No Install)
+### Option A: Run Instantly as a Standalone Desktop App (Zero Electron, No Install)
 ```bash
-uvx agent-warroom start --open
+uvx agent-warroom start --app
 ```
+> Opens in a clean, chromeless standalone window with a dedicated taskbar icon (Edge / Chrome `--app` mode), or use `--open` for a regular browser tab.
 
 ### Option B: Install from PyPI
 ```bash

@@ -888,6 +888,32 @@ def make_handler(engine: WarRoomEngine) -> type[BaseHTTPRequestHandler]:
                 self.wfile.write(body)
                 return
 
+            if path in ("/favicon.ico", "/warroom-icon.png"):
+                fpath = STATIC_DIR / ("warroom.ico" if path == "/favicon.ico" else "warroom-icon.png")
+                if not fpath.is_file():
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                data = fpath.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/x-icon" if path.endswith(".ico") else "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+
+            if path == "/manifest.json":
+                self._send_json({
+                    "name": "AgentWarRoom — Local Multi-Agent Command Center",
+                    "short_name": "AgentWarRoom",
+                    "start_url": "/",
+                    "display": "standalone",
+                    "background_color": "#0a0f1d",
+                    "theme_color": "#0a0f1d",
+                    "icons": [{"src": "/warroom-icon.png", "sizes": "256x256", "type": "image/png"}],
+                })
+                return
+
             if path.startswith("/uploads/"):
                 fname = Path(urllib.parse.unquote(path[len("/uploads/") :])).name
                 fpath = uploads_dir() / fname

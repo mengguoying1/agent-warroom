@@ -104,8 +104,18 @@ class TestV04Features(unittest.TestCase):
         manifest = Path(__file__).resolve().parent.parent / "server.json"
         data = json.loads(manifest.read_text(encoding="utf-8"))
         self.assertEqual(data["name"], "io.github.mengguoying1/agent-warroom")
-        self.assertEqual(data["version"], "0.4.1")
+        self.assertEqual(data["version"], "0.4.2")
         self.assertEqual(data["packages"][0]["registryType"], "pypi")
+
+    def test_desktop_app_manifest_and_icons(self) -> None:
+        with urllib.request.urlopen(f"{self.base}/manifest.json", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            m = json.loads(resp.read().decode("utf-8"))
+        self.assertEqual(m["display"], "standalone")
+        for ep in ("/favicon.ico", "/warroom-icon.png"):
+            with urllib.request.urlopen(f"{self.base}{ep}", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertGreater(len(resp.read()), 100)
 
 
 if __name__ == "__main__":
