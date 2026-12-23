@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Cross-platform local Token & Balance Quota Tracker for AgentWarRoom.
+"""Cross-platform Native Token, Subscription & Balance Quota Tracker.
 
-Reads local CLI session logs (Codex, Claude Code) + War-Room SQLite usage ledger,
-supports manual balance/token calibration, and optional direct queries to official
-balance endpoints (DeepSeek, SiliconFlow, OpenRouter). Zero external dependencies.
+Reads native local telemetry read-only (zero secrets exposed):
+- Codex CLI (`~/.codex/sessions/**/*.jsonl` native `rate_limits` remaining % & reset time + `state_5.sqlite`)
+- Antigravity (`~/.gemini/antigravity/token_usage_archive_v2.json` plan tier, credits & monthly estimate)
+- Claude Code (`~/.claude/stats-cache.json` + live `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL` endpoint display)
+- War-Room SQLite exact token usage ledger
+- Optional official balance API polling (DeepSeek, SiliconFlow, OpenRouter) + manual budget countdown.
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import sqlite3
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -24,6 +28,8 @@ _API_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 
 def _fmt_tok(n: int | float) -> str:
     n = float(n or 0)
+    if abs(n) >= 1_000_000_000:
+        return f"{n / 1_000_000_000:.2f}B"
     if abs(n) >= 1_000_000:
         return f"{n / 1_000_000:.2f}M"
     if abs(n) >= 1_000:
@@ -49,6 +55,93 @@ def save_quota_config(cfg: dict[str, Any]) -> None:
     p = _config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def read_codex_native_quota(home_dir: Path | None = None) -> dict[str, Any]:
+    """Read native ChatGPT/Codex subscription rate_limits from latest session JSONL."""
+    home = home_dir or Path.home()
+    res: dict[str, Any] = {
+        "threads": 0,
+        "total_tokens": 0,
+        "plan_type": "",
+        "used_percent": None,
+        "remaining_pct": None,
+        "window_minutes": 0,
+        "resets_at_str": "",
+    }
+    dbp = home / ".codex" / "state_5.sqlite"
+    if dbp.is_file():
+        try:
+            conn = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=3.0)
+            row = conn.execute("SELECT COUNT(*), COALESCE(SUM(tokens_used), 0) FROM threads").fetchone()
+            if row:
+                res["threads"] = int(row[0] or 0)
+                res["total_tokens"] = int(row[1] or 0)
+            conn.close()
+        except Exception:
+            pass
+
+    sdir = home / ".codex" / "sessions"
+    if sdir.is_dir():
+        try:
+            files = sorted(sdir.rglob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)[:6]
+            for fp in files:
+                lines = fp.read_text(encoding="utf-8", errors="ignore").splitlines()
+                for line in reversed(lines):
+                    if "rate_limits" not in line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                        rl = (obj.get("payload") or {}).get("rate_limits")
+                        if not isinstance(rl, dict):
+                            continue
+                        res["plan_type"] = str(rl.get("plan_type") or "")
+                        prim = rl.get("primary") or {}
+                        if isinstance(prim, dict) and prim.get("used_percent") is not None:
+                            used_p = float(prim["used_percent"])
+                            res["used_percent"] = round(used_p, 1)
+                            res["remaining_pct"] = round(max(0.0, 100.0 - used_p), 1)
+                            res["window_minutes"] = int(prim.get("window_minutes") or 0)
+                            if prim.get("resets_at"):
+                                res["resets_at_str"] = dt.datetime.fromtimestamp(int(prim["resets_at"])).strftime("%m-%d %H:%M")
+                        return res
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+    return res
+
+
+def read_antigravity_native_quota(home_dir: Path | None = None) -> dict[str, Any]:
+    """Read native Antigravity v2 plan tier, prompt credits, and monthly estimate."""
+    home = home_dir or Path.home()
+    v2 = home / ".gemini" / "antigravity" / "token_usage_archive_v2.json"
+    res: dict[str, Any] = {
+        "tier_name": "",
+        "prompt_avail": None,
+        "flow_avail": None,
+        "month_tokens": 0,
+        "month_cost_usd": 0.0,
+    }
+    if not v2.is_file():
+        return res
+    try:
+        d = json.loads(v2.read_text(encoding="utf-8", errors="replace"))
+        ps = d.get("planStatus") or {}
+        res["tier_name"] = str(ps.get("tierName") or ps.get("planName") or "")
+        ep = ps.get("effectivePromptCredits") or ps.get("promptCredits") or {}
+        if isinstance(ep, dict) and ep.get("available") is not None:
+            res["prompt_avail"] = int(ep.get("available") or 0)
+        ef = ps.get("effectiveFlowCredits") or ps.get("flowCredits") or {}
+        if isinstance(ef, dict) and ef.get("available") is not None:
+            res["flow_avail"] = int(ef.get("available") or 0)
+        cm = d.get("costEstimateCurrentMonth") or {}
+        if isinstance(cm, dict):
+            res["month_cost_usd"] = round(float(cm.get("pricedCostUSD", 0) or 0), 2)
+            res["month_tokens"] = int(cm.get("pricedTokens", 0) or 0) + int(cm.get("unpricedTokens", 0) or 0)
+    except Exception:
+        pass
+    return res
 
 
 def _query_official_balance(provider: str, api_key: str, force: bool = False) -> dict[str, Any]:
@@ -90,13 +183,21 @@ def _query_official_balance(provider: str, api_key: str, force: bool = False) ->
         return {"ok": False, "error": str(exc)[:120]}
 
 
-def get_all_quotas(store: WarRoomStore | None = None, force_api: bool = False, agent_ids: list[str] | None = None) -> dict[str, Any]:
+def get_all_quotas(
+    store: WarRoomStore | None = None,
+    force_api: bool = False,
+    agent_ids: list[str] | None = None,
+    home_dir: Path | None = None,
+) -> dict[str, Any]:
     st = store or WarRoomStore()
     usage = st.summarize_usage_by_agent()
     cfg = load_quota_config()
     cfg_agents = cfg.get("agents") or {}
 
-    ids = agent_ids or ["commander", "codex", "claude", "deepseek", "desktop-a", "desktop-b"]
+    codex_native = read_codex_native_quota(home_dir)
+    agy_native = read_antigravity_native_quota(home_dir)
+
+    ids = agent_ids or ["commander", "codex", "claude", "gemini", "ollama", "deepseek", "desktop-a", "desktop-b"]
     out_agents: dict[str, Any] = {}
 
     for aid in ids:
@@ -106,12 +207,46 @@ def get_all_quotas(store: WarRoomStore | None = None, force_api: bool = False, a
         today_tok = int(u.get("today_tokens", 0))
         cost_usd = float(u.get("cost_usd", 0.0))
 
+        billing_type = "local-ledger"
+        balance_mode = "ledger"
         primary = f"Used {_fmt_tok(tot_tok)} tok" if tot_tok else "Ready · 0 tok"
         secondary = f"Today {_fmt_tok(today_tok)} tok · ${cost_usd:.4f}"
-        balance_mode = "ledger"
         pct_remaining: float | None = None
         api_error = ""
 
+        # Native telemetry per agent type
+        if aid in ("commander", "antigravity") and (agy_native["tier_name"] or agy_native["prompt_avail"] is not None):
+            tier = agy_native["tier_name"] or "Subscription"
+            billing_type = f"{tier} (native)"
+            balance_mode = "subscription"
+            if agy_native["prompt_avail"] is not None:
+                primary = f"{tier} · {agy_native['prompt_avail']} credits"
+            else:
+                primary = f"{tier} · {_fmt_tok(agy_native['month_tokens'])} mo"
+            secondary = f"Month {_fmt_tok(agy_native['month_tokens'])} tok (~${agy_native['month_cost_usd']:.2f})"
+        elif aid == "codex" and codex_native.get("remaining_pct") is not None:
+            plan = (codex_native.get("plan_type") or "ChatGPT").capitalize()
+            billing_type = f"ChatGPT {plan}"
+            balance_mode = "subscription"
+            rst = f" · resets {codex_native['resets_at_str']}" if codex_native.get("resets_at_str") else ""
+            primary = f"Plan {codex_native['remaining_pct']:.0f}% left{rst}"
+            secondary = f"{plan} ({codex_native['used_percent']}% used) · Total {_fmt_tok(codex_native['total_tokens'] + tot_tok)}"
+            pct_remaining = codex_native["remaining_pct"]
+        elif aid == "claude":
+            base = os.environ.get("ANTHROPIC_BASE_URL", "").strip()
+            model = os.environ.get("ANTHROPIC_MODEL", "").strip()
+            host = base.split("://")[-1].split("/")[0] if base else "api.anthropic.com"
+            billing_type = f"API ({host})"
+            balance_mode = "api_direct"
+            primary = f"API · {_fmt_tok(tot_tok)} tok"
+            secondary = f"{host}" + (f" · {model}" if model else "")
+        elif aid == "ollama":
+            billing_type = "Local Offline (Free)"
+            balance_mode = "free"
+            primary = "100% Local · $0.00"
+            pct_remaining = 100.0
+
+        # Optional official balance API overlay
         prov = c.get("balance_provider") or ""
         key = c.get("api_key") or os.environ.get(f"{aid.upper()}_API_KEY", "")
         if prov and key:
@@ -119,9 +254,11 @@ def get_all_quotas(store: WarRoomStore | None = None, force_api: bool = False, a
             if api_res.get("ok") and api_res.get("text"):
                 primary = f"Bal {api_res['text']}"
                 balance_mode = "official_api"
+                billing_type = prov
             elif api_res.get("error"):
                 api_error = api_res["error"]
 
+        # Optional user-calibrated money/token budget countdown overlay
         bmode = c.get("budget_mode") or ""
         if bmode == "money" and c.get("initial_amount") is not None:
             init_amt = float(c["initial_amount"])
@@ -141,7 +278,7 @@ def get_all_quotas(store: WarRoomStore | None = None, force_api: bool = False, a
 
         out_agents[aid] = {
             "agent": aid,
-            "billing_type": prov or (bmode or "local-ledger"),
+            "billing_type": billing_type,
             "balance_mode": balance_mode,
             "primary_text": primary,
             "secondary_text": secondary,

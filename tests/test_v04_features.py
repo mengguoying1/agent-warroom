@@ -104,7 +104,7 @@ class TestV04Features(unittest.TestCase):
         manifest = Path(__file__).resolve().parent.parent / "server.json"
         data = json.loads(manifest.read_text(encoding="utf-8"))
         self.assertEqual(data["name"], "io.github.mengguoying1/agent-warroom")
-        self.assertEqual(data["version"], "0.4.0")
+        self.assertEqual(data["version"], "0.4.1")
         self.assertEqual(data["packages"][0]["registryType"], "pypi")
 
 
