@@ -328,16 +328,19 @@ class WarRoomEngine:
 
         roster = orch.load_roster().get("agents") or {}
         agent_desc = "\n".join(
-            f"- {aid} ({'auto' if aid in ready_auto else 'handoff'}): {', '.join(spec.get('strengths') or [])}"
+            f"- {aid} ({'auto' if (aid in ready_auto or aid == 'commander') else 'handoff'}): {', '.join(spec.get('strengths') or [])}"
             for aid, spec in roster.items()
-            if aid != "commander"
         )
         sys_prompt = (
             "You are the Lead Commander of AgentWarRoom. Produce a concise strategic plan as a single JSON object:\n"
             '{"overview": "2-sentence strategy", "steps": [{"id": "step1", "agent": "<id>", "title": "short title", '
             '"reason": "why this agent", "prompt": "actionable prompt", "depends_on": []}], '
             '"acceptance_criteria": ["criterion 1"]}\n'
-            f"Available agents:\n{agent_desc}\nOutput JSON only."
+            f"Available agents:\n{agent_desc}\n"
+            "Rules:\n"
+            "1. Assign `commander` (yourself) a substantive task when planning 2+ steps (e.g., architecture/synthesis/review in parallel or final aggregation).\n"
+            "2. Keep `depends_on` empty `[]` for independent subtasks so multiple agents (including `commander`) run in parallel simultaneously.\n"
+            "Output JSON only."
         )
         payload = json.dumps({
             "model": model_name,
@@ -365,7 +368,7 @@ class WarRoomEngine:
             if not m:
                 return None
             parsed = json.loads(m.group(0))
-            valid = set(roster.keys()) - {"commander"}
+            valid = set(roster.keys()) | {"commander"}
             steps = []
             for idx, s in enumerate((parsed.get("steps") or [])[:5], 1):
                 ag = str(s.get("agent", "")).strip().lower()
@@ -658,6 +661,29 @@ class WarRoomEngine:
         extra_context: str = "",
         attachments: list[dict[str, Any]] | None = None,
     ) -> str:
+        # Commander self-assigned parallel worker (runs concurrently with CLI workers)
+        if agent == "commander":
+            tid = orch.next_task_id()
+            run = self.store.upsert_run(
+                run_id=tid,
+                task_id=tid,
+                agent="commander",
+                status="running",
+                stage="Commander executing self-assigned task in parallel...",
+                progress_pct=15,
+                prompt=prompt,
+                cwd=cwd,
+                mode=mode,
+                logs=[{"time": dt.datetime.now().strftime("%H:%M:%S"), "stage": "Commander", "detail": f"Parallel task in {cwd}"}],
+            )
+            self.emit_run(run)
+            threading.Thread(
+                target=self._run_commander_worker_thread,
+                args=(tid, prompt, cwd, mode, dag_ctx, extra_context, attachments or []),
+                daemon=True,
+            ).start()
+            return tid
+
         roster = orch.load_roster()
         spec = (roster.get("agents") or {}).get(agent, {"name": agent, "dispatch_mode": "handoff"})
         health = orch.probe_agent_health(agent, spec)
@@ -715,6 +741,119 @@ class WarRoomEngine:
             daemon=True,
         ).start()
         return tid
+
+    def _run_commander_worker_thread(
+        self,
+        tid: str,
+        prompt: str,
+        cwd: str,
+        mode: str,
+        dag_ctx: tuple[str, str] | None,
+        extra_context: str,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> None:
+        """Execute a task assigned to Commander itself in parallel with CLI workers."""
+        t0 = time.monotonic()
+        created = now_iso()
+        result_text = ""
+        err_text = ""
+        rc = -1
+        try:
+            shared_ctx = orch.fetch_memory_context(prompt[:40], include_core=True)
+            dag_block = f"\n\n## Upstream Context\n{extra_context}" if extra_context else ""
+            full_prompt = (
+                f"{shared_ctx}{dag_block}\n\n"
+                f"## Commander Self-Assigned Task ({tid})\n"
+                f"Working directory: {cwd}\n"
+                f"Task: {prompt}\n"
+            )
+            base_url = os.environ.get("ANTHROPIC_BASE_URL", "").strip().rstrip("/")
+            api_key = os.environ.get("ANTHROPIC_AUTH_TOKEN", "").strip() or os.environ.get("ANTHROPIC_API_KEY", "").strip()
+            model_name = os.environ.get("ANTHROPIC_MODEL", "").strip()
+            if base_url and api_key and model_name:
+                user_content: Any = full_prompt
+                if attachments:
+                    parts: list[dict[str, Any]] = []
+                    for att in attachments[:4]:
+                        ap = Path(att.get("path", ""))
+                        if ap.is_file():
+                            b64 = base64.b64encode(ap.read_bytes()).decode("ascii")
+                            parts.append({
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": att.get("mime_type") or "image/png",
+                                    "data": b64,
+                                },
+                            })
+                    parts.append({"type": "text", "text": full_prompt})
+                    user_content = parts
+                payload = json.dumps({
+                    "model": model_name,
+                    "max_tokens": 4096,
+                    "system": "You are the Lead Commander of AgentWarRoom executing your own parallel subtask. Provide a clear, concise deliverable.",
+                    "messages": [{"role": "user", "content": user_content}],
+                }, ensure_ascii=False).encode("utf-8")
+                req = urllib.request.Request(
+                    f"{base_url}/v1/messages",
+                    data=payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-api-key": api_key,
+                        "Authorization": f"Bearer {api_key}",
+                        "anthropic-version": "2023-06-01",
+                    },
+                    method="POST",
+                )
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with opener.open(req, timeout=60) as resp:
+                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                result_text = "\n".join(b.get("text", "") for b in (data.get("content") or []) if b.get("type") == "text").strip()
+                rc = 0 if result_text else 1
+            else:
+                result_text = f"Commander task `{tid}` logged (configure `ANTHROPIC_BASE_URL` + `ANTHROPIC_API_KEY` + `ANTHROPIC_MODEL` for automated LLM execution):\n\n> {prompt}"
+                rc = 0
+        except Exception as exc:
+            rc = 1
+            err_text = str(exc)
+
+        dur = round(time.monotonic() - t0, 2)
+        status = "completed" if rc == 0 else "failed"
+        orch.save_task({
+            "task_id": tid,
+            "agent": "commander",
+            "title": prompt[:60],
+            "prompt": prompt,
+            "cwd": cwd,
+            "mode": mode,
+            "status": status,
+            "created_at": created,
+            "completed_at": now_iso(),
+            "duration_sec": dur,
+            "result": result_text,
+            "error": err_text,
+        })
+        self.emit_run(
+            self.store.upsert_run(
+                run_id=tid,
+                task_id=tid,
+                agent="commander",
+                status=status,
+                stage=f"Completed in {dur}s" if status == "completed" else "Failed",
+                progress_pct=100 if status == "completed" else 0,
+                prompt=prompt,
+                cwd=cwd,
+                mode=mode,
+                result=result_text,
+                error=err_text,
+            )
+        )
+        if status == "completed":
+            self.post_and_emit("commander", result_text, msg_type="result", task_id=tid, meta={"task_id": tid, "agent": "commander", "duration_sec": dur})
+        else:
+            self.post_and_emit("commander", f"Commander task `{tid}` failed:\n```\n{err_text[:600]}\n```", msg_type="error", task_id=tid)
+        if dag_ctx:
+            self._on_dag_node_finished(dag_ctx[0], dag_ctx[1], status, result_text, err_text)
 
     def _run_cli_worker_thread(
         self,
