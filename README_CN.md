@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml/badge.svg)](https://github.com/mengguoying1/agent-warroom/actions/workflows/ci.yml)
 [![M8ven Score](https://m8ven.ai/badge/mcp/mengguoying1-agent-warroom-kawxje?v=ab53920000b5a4db77e67de92c758d63)](https://m8ven.ai/mcp/mengguoying1-agent-warroom-kawxje?s=readme)
-[![Glama MCP Server](https://glama.ai/mcp/servers/mengguoying1/agent-warroom/badge)](https://glama.ai/mcp/servers/mengguoying1/agent-warroom)
+[![Glama MCP Server](https://glama.ai/mcp/servers/mengguoying1/agent-warroom/badges/score.svg)](https://glama.ai/mcp/servers/mengguoying1/agent-warroom)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![零外部依赖](https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-0%20(%E7%BA%AF%E6%A0%87%E5%87%86%E5%BA%93)-brightgreen.svg)](#)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
